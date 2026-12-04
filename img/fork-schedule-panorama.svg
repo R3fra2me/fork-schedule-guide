@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 820" width="100%" height="auto" role="img" aria-labelledby="title desc">
+  <title id="title">堆高机智能调度三仓全景架构与数据流图</title>
+  <desc id="desc">展示 mb-secs-web、mb-secs-manager、mb-secs-scheduler 与 NTOS、Redis、PostgreSQL 之间的数据流、T/H/U/P/D 集合演进、自动与人工双链路，以及视图层与硬承诺 H 的隔离边界。</desc>
+  <defs>
+    <style>
+      :root {
+        --fg: #1e293b;
+        --muted: #475569;
+        --lane-mgr: rgba(241, 245, 249, 0.72);
+        --lane-sch: rgba(239, 246, 255, 0.72);
+        --lane-out: rgba(240, 253, 244, 0.72);
+        --card-bg: rgba(255, 255, 255, 0.90);
+        --card-stroke: #94a3b8;
+        --accent-blue: #2563eb;
+        --accent-emerald: #059669;
+        --accent-amber: #d97706;
+        --accent-rose: #e11d48;
+        --accent-violet: #7c3aed;
+        --line-auto: #334155;
+        --line-manual: #d97706;
+        --line-trace: #64748b;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fg: #e2e8f0;
+          --muted: #cbd5e1;
+          --lane-mgr: rgba(30, 41, 59, 0.55);
+          --lane-sch: rgba(30, 58, 138, 0.25);
+          --lane-out: rgba(6, 78, 59, 0.25);
+          --card-bg: rgba(15, 23, 42, 0.88);
+          --card-stroke: #64748b;
+          --accent-blue: #60a5fa;
+          --accent-emerald: #34d399;
+          --accent-amber: #fbbf24;
+          --accent-rose: #fb7185;
+          --accent-violet: #a78bfa;
+          --line-auto: #cbd5e1;
+          --line-manual: #fbbf24;
+          --line-trace: #94a3b8;
+        }
+      }
+      text { font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif; fill: var(--fg); }
+      .h1 { font-size: 18px; font-weight: 700; }
+      .h2 { font-size: 13px; font-weight: 700; }
+      .b { font-size: 11.5px; font-weight: 600; }
+      .s { font-size: 10.5px; fill: var(--muted); }
+      .tag { font-size: 10px; font-weight: 700; }
+      .card { fill: var(--card-bg); stroke: var(--card-stroke); stroke-width: 1.3; rx: 8; ry: 8; }
+      .db { fill: var(--card-bg); stroke: var(--accent-violet); stroke-width: 1.4; rx: 10; ry: 10; }
+      .auto-line { fill: none; stroke: var(--line-auto); stroke-width: 1.6; marker-end: url(#arrow-auto); }
+      .manual-line { fill: none; stroke: var(--line-manual); stroke-width: 1.7; stroke-dasharray: 5 3; marker-end: url(#arrow-manual); }
+      .trace-line { fill: none; stroke: var(--line-trace); stroke-width: 1.3; stroke-dasharray: 3 3; marker-end: url(#arrow-trace); }
+    </style>
+    <marker id="arrow-auto" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--line-auto)" />
+    </marker>
+    <marker id="arrow-manual" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--line-manual)" />
+    </marker>
+    <marker id="arrow-trace" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--line-trace)" />
+    </marker>
+  </defs>
+
+  <!-- Title & Legend -->
+  <text x="24" y="32" class="h1">堆高机智能调度三仓全景</text>
+  <g transform="translate(860, 14)">
+    <line x1="0" y1="12" x2="32" y2="12" class="auto-line" />
+    <text x="38" y="16" class="s">自动调度主链路</text>
+    <line x1="140" y1="12" x2="172" y2="12" class="manual-line" />
+    <text x="178" y="16" class="s">人工派发 / 互锁</text>
+    <line x1="285" y1="12" x2="317" y2="12" class="trace-line" />
+    <text x="323" y="16" class="s">异步 Trace / 回报</text>
+  </g>
+
+  <!-- LANE 1: Control Plane & Web & Shared Stores -->
+  <rect x="20" y="52" width="1280" height="205" rx="12" fill="var(--lane-mgr)" stroke="var(--card-stroke)" stroke-width="1" />
+  <text x="36" y="74" class="h2" style="fill: var(--accent-violet);">上泳道：交互层（mb-secs-web）、控制面（mb-secs-manager）与共享存储（PG / Redis）</text>
+
+  <!-- Web -->
+  <rect x="36" y="88" width="215" height="150" class="card" style="stroke: var(--accent-blue);" />
+  <text x="48" y="109" class="h2" style="fill: var(--accent-blue);">mb-secs-web</text>
+  <text x="48" y="129" class="s">• 算法配置页 (40字段校验)</text>
+  <text x="48" y="147" class="s">• 实时工作台 (5s刷新/人工派发)</text>
+  <text x="48" y="165" class="s">• 派发台账页 (ALL/AUTO/MANUAL)</text>
+  <text x="48" y="183" class="s">• 7段 Trace 深度分析页</text>
+  <text x="48" y="205" class="tag" style="fill: var(--accent-rose);">禁区：仅按后端三态/五态渲染</text>
+  <text x="48" y="221" class="tag" style="fill: var(--accent-rose);">不在前端伪造或改写承诺 H</text>
+
+  <!-- Manager -->
+  <rect x="295" y="88" width="290" height="150" class="card" style="stroke: var(--accent-violet);" />
+  <text x="307" y="109" class="h2" style="fill: var(--accent-violet);">mb-secs-manager (控制面与账本)</text>
+  <text x="307" y="129" class="b">1. 配置四同步与保存严检</text>
+  <text x="307" y="146" class="s">   ForkScheduleConfigSupport (下发容错)</text>
+  <text x="307" y="166" class="b">2. 人工派发双锁编排 (ForkManualDispatchStore)</text>
+  <text x="307" y="183" class="s">   抢 OUTPUT-LOCK → PG事务查重 → 标脏 DB-ACTIVE</text>
+  <text x="307" y="203" class="b">3. Trace 接收、RawData 回放(410) 与清理</text>
+  <text x="307" y="220" class="s">   求解 Trace 保留 7天 · 派发 Trace 保留 30天</text>
+
+  <!-- PG -->
+  <rect x="630" y="88" width="225" height="150" class="db" />
+  <text x="642" y="109" class="h2" style="fill: var(--accent-violet);">PostgreSQL 主存</text>
+  <text x="642" y="131" class="b">• fork_manual_dispatch</text>
+  <text x="642" y="148" class="s">  部分唯一索引: 同 WI 至多1次 CONFIRMED</text>
+  <text x="642" y="168" class="b">• trace_fork_schedule (7d)</text>
+  <text x="642" y="185" class="s">  7段 JSONB: input..dispatch</text>
+  <text x="642" y="205" class="b">• trace_fork_dispatch (30d)</text>
+  <text x="642" y="222" class="s">  含设备与 GIN 索引明细</text>
+
+  <!-- Redis -->
+  <rect x="900" y="88" width="382" height="150" class="db" style="stroke: var(--accent-amber);" />
+  <text x="912" y="109" class="h2" style="fill: var(--accent-amber);">Redis 共享运行态</text>
+  <text x="912" y="131" class="b">• FORK-COMMITMENT (硬承诺 H 快照 · Lua CAS 写)</text>
+  <text x="912" y="149" class="b">• DB-ACTIVE (人工未完成活跃投影 · __ready__ / __revision__)</text>
+  <text x="912" y="167" class="b">• OUTPUT-LOCK (90s 互斥锁：人工派发 vs 自动输出)</text>
+  <text x="912" y="185" class="s">• stForkAlgoConfig (40项配置) · FORK_DISTANCE (缺项兜底10000m)</text>
+  <text x="912" y="205" class="s">• LOCAL-RECOVER:FORK-COMMITMENT (回放快照，强制禁输出)</text>
+
+  <!-- Lane 1 arrows -->
+  <path d="M 251 163 L 293 163" class="auto-line" />
+  <path d="M 585 163 L 628 163" class="manual-line" />
+  <path d="M 585 122 Q 742 64 898 122" class="manual-line" />
+
+  <!-- LANE 2: Scheduler Core & T/H/U/P/D & View Boundary -->
+  <rect x="20" y="274" width="1280" height="312" rx="12" fill="var(--lane-sch)" stroke="var(--card-stroke)" stroke-width="1" />
+  <text x="36" y="296" class="h2" style="fill: var(--accent-blue);">中泳道：求解核心（mb-secs-scheduler）— 输入校正 → 9 步求解 → T/H/U/P/D 演进 → 纯视图层加工</text>
+
+  <!-- NTOS In + kdata -->
+  <rect x="36" y="312" width="160" height="122" class="card" />
+  <text x="46" y="332" class="h2">NTOS 实况 &amp; kdata</text>
+  <text x="46" y="352" class="s">WI / 设备位置 / 围栏</text>
+  <text x="46" y="372" class="b" style="fill: var(--accent-blue);">buildRectifiedCurWi()</text>
+  <text x="46" y="389" class="s">按作业步骤反推执行中指令</text>
+  <text x="46" y="407" class="tag" style="fill: var(--accent-rose);">已废除 curWi 兜底</text>
+
+  <!-- Input Builder & Scheduler Boundary -->
+  <rect x="224" y="312" width="215" height="122" class="card" />
+  <text x="234" y="332" class="h2">输入加载与 RTG 隔离</text>
+  <text x="234" y="351" class="s">• 读 Redis H + DB-ACTIVE + 配置</text>
+  <text x="234" y="368" class="s">• 剔除 forkPendingManualWiNos</text>
+  <text x="234" y="385" class="s">• 白名单裁剪 + 关联移箱补齐</text>
+  <text x="234" y="405" class="tag" style="fill: var(--accent-emerald);">SmartYardScheduler 异常边界：</text>
+  <text x="234" y="421" class="tag" style="fill: var(--accent-emerald);">堆高机失败绝不拖垮同轮 RTG</text>
+
+  <!-- Solver 9 steps -->
+  <rect x="467" y="312" width="245" height="122" class="card" style="stroke: var(--accent-blue);" />
+  <text x="477" y="332" class="h2" style="fill: var(--accent-blue);">ForkYardCommittedSolver</text>
+  <text x="477" y="351" class="s">• Step 1~3.5: 继承H + 人工/执行钉死</text>
+  <text x="477" y="368" class="s">• Step 4~6: 分组 T/U + 评分/到达5档</text>
+  <text x="477" y="385" class="s">• Step 7: Ward 聚类 + 空闲车转场(≤1次)</text>
+  <text x="477" y="402" class="s">• Step 8: 0簇兜底 + 物理序冻结 P</text>
+  <text x="477" y="419" class="s">• Step 9: 7道门控裁剪 P → D = H + B</text>
+
+  <!-- T/H/U/P/D Set Evolution Box -->
+  <rect x="36" y="454" width="676" height="114" class="card" style="stroke: var(--accent-emerald); stroke-width: 1.5;" />
+  <text x="48" y="476" class="h2" style="fill: var(--accent-emerald);">五个核心集合的轮内演进（H 跨轮锁死，裁剪只砍 B ⊆ U）</text>
+  <g transform="translate(48, 490)">
+    <rect x="0" y="0" width="108" height="62" class="card" />
+    <text x="10" y="20" class="h2">T 全集</text>
+    <text x="10" y="37" class="s">准入+白名单后</text>
+    <text x="10" y="52" class="s">全部未完成任务</text>
+
+    <path d="M 110 31 L 132 31" class="auto-line" />
+
+    <rect x="134" y="0" width="128" height="62" class="card" style="stroke: var(--accent-rose);" />
+    <text x="144" y="20" class="h2" style="fill: var(--accent-rose);">H 硬承诺基线</text>
+    <text x="144" y="37" class="s">已下发+人工置顶+</text>
+    <text x="144" y="52" class="s">rectifiedCurWi 钉死</text>
+
+    <path d="M 264 31 L 286 31" class="auto-line" />
+
+    <rect x="288" y="0" width="110" height="62" class="card" />
+    <text x="298" y="20" class="h2">U = T \ H</text>
+    <text x="298" y="37" class="s">可重新跨车分配</text>
+    <text x="298" y="52" class="s">的待规划增量池</text>
+
+    <path d="M 400 31 L 422 31" class="auto-line" />
+
+    <rect x="424" y="0" width="110" height="62" class="card" />
+    <text x="434" y="20" class="h2">P 完整计划</text>
+    <text x="434" y="37" class="s">Step 8 全局覆盖</text>
+    <text x="434" y="52" class="s">供评价与页面查看</text>
+
+    <path d="M 536 31 L 558 31" class="auto-line" />
+
+    <rect x="560" y="0" width="96" height="62" class="card" style="stroke: var(--accent-emerald);" />
+    <text x="570" y="20" class="h2" style="fill: var(--accent-emerald);">D = H ∪ B</text>
+    <text x="570" y="37" class="s">Step 9 七门控</text>
+    <text x="570" y="52" class="s">最终下发子集</text>
+  </g>
+
+  <!-- View Layer Isolation Box -->
+  <rect x="742" y="312" width="540" height="256" rx="10" fill="var(--card-bg)" stroke="var(--accent-rose)" stroke-width="1.8" stroke-dasharray="6 4" />
+  <text x="756" y="335" class="h2" style="fill: var(--accent-rose);">视图层边界：LstmCacheManger.buildForkDispatch（纯视图加工，绝不改写 H）</text>
+  <text x="756" y="357" class="b">输入：最终下发解 D + 完整计划 P（仅用于按区圈定他车已计划指令）</text>
+  <rect x="756" y="370" width="512" height="44" class="card" />
+  <text x="768" y="388" class="b">1. 路线展平 &amp; 当前区追加 (appendForkLocationZones)</text>
+  <text x="768" y="405" class="s">   所有可用白名单车追加当前物理堆区(共享组整组展开) → 供 RDT 备选页使用</text>
+  <rect x="756" y="422" width="512" height="44" class="card" />
+  <text x="768" y="440" class="b">2. 拓扑阻挡箱视图豁免 (exposeTopologyBlockerWis)</text>
+  <text x="768" y="457" class="s">   前置阻挡箱有活跃取箱 WI 时，仅在 wiRefsByFork 插到内侧箱前露给司机翻箱，不改 H</text>
+  <rect x="756" y="474" width="512" height="44" class="card" />
+  <text x="768" y="492" class="b">3. 圈定隐藏集 (invisibleWiRefsByFork) &amp; 可选 EF 大 MARK 挂载</text>
+  <text x="768" y="509" class="s">   invisible(F) = 挂载区计划并集 − 本车 wiRefs（外加超范围钉死区未完成非大MARK指令）</text>
+  <text x="756" y="548" class="tag" style="fill: var(--accent-rose);">产出不可变快照：ForkDispatch (dispatchPlan / zonesByFork / wiRefsByFork / invisibleWiRefsByFork)</text>
+
+  <!-- Lane 2 arrows -->
+  <path d="M 196 373 L 222 373" class="auto-line" />
+  <path d="M 439 373 L 465 373" class="auto-line" />
+  <path d="M 712 373 L 740 373" class="auto-line" />
+  <path d="M 1010 238 L 330 310" class="auto-line" />
+
+  <!-- LANE 3: Output, Two-Phase Confirmation, Lua CAS & Async Reporting -->
+  <rect x="20" y="604" width="1280" height="196" rx="12" fill="var(--lane-out)" stroke="var(--card-stroke)" stroke-width="1" />
+  <text x="36" y="626" class="h2" style="fill: var(--accent-emerald);">下泳道：输出互斥门控、NTOS 两段确认与 Redis Lua CAS 闭环（半成功绝不入承诺）</text>
+
+  <!-- LstmResultOutputter -->
+  <rect x="36" y="642" width="320" height="142" class="card" style="stroke: var(--accent-emerald);" />
+  <text x="48" y="663" class="h2" style="fill: var(--accent-emerald);">LstmResultOutputter (双链路汇合点)</text>
+  <text x="48" y="683" class="b">自动输出 (outputForklift)：</text>
+  <text x="48" y="700" class="s">• 验工作锁 + 抢 90s OUTPUT-LOCK</text>
+  <text x="48" y="717" class="s">• 复核 DB-ACTIVE __revision__，变则退让</text>
+  <text x="48" y="737" class="b" style="fill: var(--accent-amber);">人工旁路 (/internal/fork-manual-dispatch)：</text>
+  <text x="48" y="754" class="s">• 验 manualDispatchEnabled · 仅发受影响车</text>
+  <text x="48" y="771" class="s">• requireZoneConfirmation=true (1段失败短路)</text>
+
+  <!-- Two-phase NTOS -->
+  <rect x="396" y="642" width="270" height="142" class="card" />
+  <text x="408" y="663" class="h2">两段式 NTOS 推送</text>
+  <text x="408" y="686" class="b">第 1 段：forkliftDispatchRequest</text>
+  <text x="408" y="703" class="s">挂载物理堆区 (cheName, blockLists)</text>
+  <text x="408" y="726" class="b">第 2 段：forkWiSortRequest</text>
+  <text x="408" y="743" class="s">WI 排序与隐藏集 (wIs, invisibleWIs)</text>
+  <text x="408" y="766" class="tag" style="fill: var(--accent-emerald);">ForkOutputTrace: tosConfirmed 须两段全绿</text>
+
+  <!-- RDT -->
+  <rect x="706" y="642" width="165" height="142" class="card" />
+  <text x="720" y="668" class="h2">NTOS 车载终端</text>
+  <text x="720" y="692" class="b">RDT 建议页</text>
+  <text x="720" y="709" class="s">显示 wiRefsByFork</text>
+  <text x="720" y="732" class="b">RDT 备选页</text>
+  <text x="720" y="749" class="s">挂载当前物理区</text>
+  <text x="720" y="766" class="s">隐藏 invisibleWIs</text>
+
+  <!-- Lua CAS -->
+  <rect x="910" y="642" width="372" height="142" class="card" style="stroke: var(--accent-amber);" />
+  <text x="922" y="663" class="h2" style="fill: var(--accent-amber);">ForkCommitmentStore.finishRound (Lua CAS)</text>
+  <text x="922" y="685" class="b">• tosConfirmed=true → mergeConfirmed 合并 D</text>
+  <text x="922" y="702" class="b">• 任一段未确认 → 仅 Prune 失效旧键 (PRUNED)</text>
+  <text x="922" y="722" class="s">Lua REPLACE 原子校验：</text>
+  <text x="922" y="739" class="s">  1) workingLock == writeToken (否则 LOST_WORKING_LOCK)</text>
+  <text x="922" y="756" class="s">  2) current.revision == expected (否则 STALE_REVISION)</text>
+  <text x="922" y="773" class="tag" style="fill: var(--accent-emerald);">Trace: commitmentWriteResult = CONFIRMED / PRUNED</text>
+
+  <!-- Cross-lane arrows -->
+  <path d="M 1012 568 L 196 640" class="auto-line" />
+  <path d="M 440 238 L 196 640" class="manual-line" />
+  <path d="M 356 713 L 394 713" class="auto-line" />
+  <path d="M 666 713 L 704 713" class="auto-line" />
+  <path d="M 666 742 Q 788 796 908 730" class="auto-line" />
+  <path d="M 1180 642 L 1180 240" class="auto-line" />
+  <path d="M 196 784 Q 580 816 500 240" class="trace-line" />
+</svg>

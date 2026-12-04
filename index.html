@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>堆高机智能调度图解：一页看懂的港口大脑</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top">堆高机调度图解</a>
+      <nav class="site-nav" aria-label="页面导航">
+        <a href="#panorama">一页纸全景</a>
+        <a href="#mechanisms">五个核心机制</a>
+        <a href="#gate-stage">七道安检门</a>
+        <a href="#quiz">现场自测</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="page-main">
+    <section class="doc-intro">
+      <h1>堆高机智能调度：一页看懂的港口大脑</h1>
+      <p>写给想快速吃透整套调度因果的工程师：用生活类比把“怎么接单、为什么不乱改单、什么时候才真正发单、人工插单怎么不打架”一次讲透。</p>
+    </section>
+
+    <!-- Section 1: Panorama -->
+    <section id="panorama" class="section">
+      <h2>一页纸全景：谁在什么时候把什么发给谁</h2>
+      <p class="section-lead">先看全局地图，再记 6 个动作、3 座大脑、5 个任务篮子和 2 条发单路。看完这一节，你就能徒手画出整条调度链路。</p>
+
+      <div class="panorama-stage">
+        <div class="panorama-bar">
+          <p class="panorama-caption">全景架构图（支持点击放大或全屏缩放查看细节）</p>
+          <div class="segmented" role="group" aria-label="全景图缩放控制">
+            <button type="button" id="pano-fit" aria-pressed="true">适合宽度</button>
+            <button type="button" id="pano-zoom" aria-pressed="false">放大 150%</button>
+            <button type="button" id="pano-fullscreen">全屏查看</button>
+          </div>
+        </div>
+        <div id="panorama-viewport" class="panorama-viewport" title="点击全屏查看全景图">
+          <img src="./img/fork-schedule-panorama.svg" alt="堆高机智能调度三仓全景架构与数据流图" />
+        </div>
+      </div>
+
+      <h3 class="subsection-title">动作速记：干到第几步才算完工？</h3>
+      <div class="cheat-table-wrap">
+        <table class="cheat-table">
+          <thead>
+            <tr>
+              <th>动作代号</th>
+              <th>业务含义</th>
+              <th>什么时候算完工（从承诺中释放）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>LOAD</code> / <code>YARD_FETCH</code></td>
+              <td>装船 / 场内移箱（抓箱阶段）</td>
+              <td>作业进度到达 <code>jobStep &gt;= 3</code></td>
+            </tr>
+            <tr>
+              <td><code>DSCH</code> / <code>RECV</code> / <code>DLVR</code> / <code>YARD_PUT</code></td>
+              <td>卸船 / 进箱 / 提箱 / 场内移箱（放箱阶段）</td>
+              <td>作业进度到达 <code>jobStep &gt;= 5</code></td>
+            </tr>
+            <tr>
+              <td><code>MOVE</code></td>
+              <td>空车大车移动（非抓放箱作业）</td>
+              <td>不进入承诺键（承诺键格式为 <code>wiNo:ACTION</code>）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="subsection-title">三个系统怎么分工，谁绝不越界？</h3>
+      <div class="three-cols">
+        <div class="three-col-item">
+          <h3>调度引擎（mb-secs-scheduler）</h3>
+          <p>读取现场实况并反推司机真正正在干的活，在独立于龙门吊（RTG）的异常隔离边界内跑 9 步求解，加工司机端视图，两段发给 NTOS 并用 Redis Lua CAS 写回硬承诺 <code>H</code>。</p>
+          <p class="col-limit">红线：堆高机异常绝不拖垮同轮龙门吊；视图加工绝不改写承诺。</p>
+        </div>
+        <div class="three-col-item">
+          <h3>控制账本（mb-secs-manager）</h3>
+          <p>托管 40 项算法配置的四处同步校验，持有 PostgreSQL 人工派发主表与历史追溯表（求解保留 7 天，派发保留 30 天），并维护 Redis 人工投影和 90 秒共享输出锁。</p>
+          <p class="col-limit">红线：未获工作节点两段确认，绝不记为人工派发成功。</p>
+        </div>
+        <div class="three-col-item">
+          <h3>交互大屏（mb-secs-web）</h3>
+          <p>提供参数配置、实时调度工作台与人工派发入口、派发台账和 7 段深度分析页，帮助现场一眼看出每条指令为何下发或为何被拦。</p>
+          <p class="col-limit">红线：只按后端口径渲染三态和到达五态，不在前端伪造承诺。</p>
+        </div>
+      </div>
+
+      <h3 class="subsection-title">五个任务篮子：一条指令从入池到发给司机的变形记</h3>
+      <div class="diagram-box" aria-label="T H U P D 五个集合演进图">
+        <svg viewBox="0 0 1020 200" role="img" aria-label="五个核心集合从 T 到 D 的演进流程">
+          <defs>
+            <marker id="arr-main" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
+            </marker>
+          </defs>
+          <!-- T -->
+          <rect x="10" y="34" width="150" height="118" rx="10" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.4" />
+          <text x="26" y="64" class="svg-text" font-size="16" font-weight="700">T 全量篮</text>
+          <text x="26" y="88" class="svg-muted" font-size="13">准入与白名单后</text>
+          <text x="26" y="108" class="svg-muted" font-size="13">所有未完成任务</text>
+          <text x="26" y="134" class="svg-muted" font-size="12">还没分谁干</text>
+
+          <line x1="162" y1="93" x2="196" y2="93" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-main)" />
+
+          <!-- H + U split -->
+          <rect x="200" y="16" width="186" height="72" rx="10" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.5" />
+          <text x="216" y="42" class="svg-text" font-size="15" font-weight="700" style="fill: var(--danger);">H 硬承诺（锁死）</text>
+          <text x="216" y="64" class="svg-muted" font-size="12.5">已发未完 + 人工 + 已动手</text>
+          <text x="216" y="80" class="svg-muted" font-size="12">车号和顺序绝不可破坏</text>
+
+          <rect x="200" y="102" width="186" height="72" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+          <text x="216" y="128" class="svg-text" font-size="15" font-weight="700" style="fill: var(--accent);">U = T \ H（增量池）</text>
+          <text x="216" y="150" class="svg-muted" font-size="12.5">还没承诺给任何车</text>
+          <text x="216" y="166" class="svg-muted" font-size="12">可以自由跨车重新排</text>
+
+          <path d="M 388 52 L 424 82" fill="none" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-main)" />
+          <path d="M 388 138 L 424 106" fill="none" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-main)" />
+
+          <!-- P -->
+          <rect x="430" y="34" width="188" height="118" rx="10" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.4" />
+          <text x="446" y="64" class="svg-text" font-size="16" font-weight="700">P 完整排班草稿</text>
+          <text x="446" y="88" class="svg-muted" font-size="13">Step 8 算出的全局方案</text>
+          <text x="446" y="108" class="svg-muted" font-size="13">覆盖全区所有可排任务</text>
+          <text x="446" y="134" class="svg-muted" font-size="12">用来看全局，不直接全发</text>
+
+          <line x1="622" y1="93" x2="776" y2="93" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-main)" />
+          <text x="698" y="80" text-anchor="middle" class="svg-text" font-size="13" font-weight="700">Step 9 七道门控</text>
+          <text x="698" y="114" text-anchor="middle" class="svg-muted" font-size="12">只砍新任务 B，不动 H</text>
+
+          <!-- D -->
+          <rect x="784" y="34" width="224" height="118" rx="10" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.6" />
+          <text x="800" y="64" class="svg-text" font-size="16" font-weight="700" style="fill: var(--ok);">D = H ∪ B（最终下发）</text>
+          <text x="800" y="88" class="svg-muted" font-size="13">近期能立刻干的小批清单</text>
+          <text x="800" y="108" class="svg-muted" font-size="13">直接推送给 NTOS 车载终端</text>
+          <text x="800" y="134" class="svg-muted" font-size="12">两段确认后写回下一轮 H</text>
+        </svg>
+      </div>
+
+      <h3 class="subsection-title">自动调度与人工插单：两条发单路如何互不打架</h3>
+      <div class="two-cols">
+        <div class="path-panel">
+          <h3>自动调度主路（每隔数秒滚一轮）</h3>
+          <ol>
+            <li>NTOS 实况进上下文层，反推每台车真正已动手的 <code>rectifiedCurWi</code>。</li>
+            <li>读取 Redis 硬承诺 <code>H</code> 和人工活跃投影 <code>DB-ACTIVE</code>（记住当前版本号）。</li>
+            <li>求解器算出全局计划 <code>P</code>，经 7 道安检门裁出小批 <code>D</code>。</li>
+            <li>视图层加工司机端挂载堆区、阻挡箱翻箱豁免和隐藏列表。</li>
+            <li>抢 90 秒输出锁并复核人工版本号未变，顺序推送 <code>ECZone</code> 和 <code>WI_ORDER</code>。</li>
+            <li>两段全获 TOS 确认后，用 Lua CAS 原子更新 Redis 硬承诺 <code>H</code>。</li>
+          </ol>
+        </div>
+        <div class="path-panel is-manual">
+          <h3>人工派发快车道（调度员临时插单）</h3>
+          <ol>
+            <li>调度员在网页端选中指令提交给控制面。</li>
+            <li>控制面先抢 90 秒共享输出锁，在数据库事务内查重，并删掉 Redis 投影就绪标记。</li>
+            <li>直接通知工作节点只对受影响的车辆立刻两段推送 NTOS（第 1 段失败立刻中止）。</li>
+            <li>两段都确认后，落库记为 <code>CONFIRMED</code>，刷新 Redis 活跃投影与新版本号并放锁。</li>
+            <li>此时刚好算完的旧自动轮次一查版本号变了，立刻礼让放弃输出，下轮按新人工单重算。</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="callout">
+        <h3>一条关键红线：司机屏幕看到的，绝不等于写进了硬承诺 H</h3>
+        <p>在把 <code>D</code> 发给 NTOS 之前，视图层会对发车清单做三项纯展示加工，<strong>只改本次屏幕视图，绝不回写硬承诺 <code>H</code></strong>：</p>
+        <ul>
+          <li><strong>当前区保底可见</strong>：所有可用白名单车都会追加当前所在的物理堆区（属共享车道组时整组展开），没分到路线也能在 RDT 备选页干活。</li>
+          <li><strong>压箱临时放行翻箱</strong>：如果本车要抓的箱子被外列或上层压住，且压箱本身有活跃未发取箱指令，视图层会把它临时插到内侧箱前面露给司机先翻开，但不改 <code>H</code>。</li>
+          <li><strong>按区圈定隐藏集</strong>：本车挂载堆区里属于别人的计划指令减掉本车指令，就是发给 NTOS 的 <code>invisibleWiRefsByFork</code>，避免多台车抢同一个箱子。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Section 2: 5 Key Mechanisms -->
+    <section id="mechanisms" class="section">
+      <h2>五个最核心的工作机制</h2>
+      <p class="section-lead">每个机制只讲三件事：用大白话和生活类比看懂它、用一张图看清流转、再看一个真实的现场误判场景。工程师要核对的阈值与状态码收纳在每节末尾的折叠栏中。</p>
+
+      <div class="mechanism-list">
+        <!-- Mechanism 1 -->
+        <article id="mech-1" class="mechanism">
+          <h3>为什么不能每轮推翻重排？（硬承诺 H 与真实执行钉死）</h3>
+          <p class="one-liner">已经发到司机平板且没干完的活、以及司机真正已经上手抓箱的活，下一轮调度必须锁死在同一台车并维持原有先后顺序，绝不每轮重新洗牌。</p>
+
+          <div class="story-grid">
+            <div class="story-block">
+              <p class="story-label">生活类比</p>
+              <p>就像餐厅后厨，厨师已经起锅炒的菜（<code>H</code>）和正在颠勺的那一盘（<code>rectifiedCurWi</code>），服务员不能因为刚进门一桌 VIP 就把锅里炒到一半的菜倒掉重排，只能把还没下锅的菜单（<code>U</code>）重新分配灶台。</p>
+            </div>
+            <div class="story-block is-incident">
+              <p class="story-label">真实踩坑与纠偏</p>
+              <p>以前系统曾用平板上报的 <code>curWi</code>（司机点中或游标停在某单）来锁单。结果司机只是误触看了一眼还没干活，系统就把这条活死锁给他，别的顺路空车抢不到活导致整线堵死。现在彻底废除 <code>curWi</code> 兜底，<strong>只认根据实际作业步骤反推出来的 <code>rectifiedCurWi</code></strong>；同时，被上游撤单或 BYPASS 的幽灵承诺会标成失效键自动清理，绝不卡停整轮。</p>
+            </div>
+          </div>
+
+          <div class="diagram-box" aria-label="硬承诺 H 继承与钉死流程图">
+            <svg viewBox="0 0 960 120" role="img" aria-label="Step 3 到 Step 3.5 构建硬承诺基线 H 的顺序">
+              <defs>
+                <marker id="arr-m1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+                </marker>
+              </defs>
+              <rect x="8" y="20" width="190" height="80" rx="8" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.3" />
+              <text x="22" y="48" class="svg-text" font-size="14" font-weight="700">上轮 Redis 承诺 H</text>
+              <text x="22" y="72" class="svg-muted" font-size="12.5">记录上轮确认的</text>
+              <text x="22" y="90" class="svg-muted" font-size="12.5">车号与任务顺序</text>
+
+              <line x1="200" y1="60" x2="230" y2="60" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arr-m1)" />
+
+              <rect x="234" y="20" width="214" height="80" rx="8" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.3" />
+              <text x="248" y="48" class="svg-text" font-size="14" font-weight="700">Step 3 继承清理</text>
+              <text x="248" y="72" class="svg-muted" font-size="12.5">剔除已完工 (step ≥ 3 或 5)</text>
+              <text x="248" y="90" class="svg-muted" font-size="12.5">与上游消失的 stale 键</text>
+
+              <line x1="450" y1="60" x2="480" y2="60" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arr-m1)" />
+
+              <rect x="484" y="20" width="216" height="80" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.4" />
+              <text x="498" y="48" class="svg-text" font-size="14" font-weight="700" style="fill: var(--warn);">Step 3.3 人工置顶</text>
+              <text x="498" y="72" class="svg-muted" font-size="12.5">插到 H 最前面</text>
+              <text x="498" y="90" class="svg-muted" font-size="12.5">原在别车 H 里会强抢改派</text>
+
+              <line x1="702" y1="60" x2="732" y2="60" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arr-m1)" />
+
+              <rect x="736" y="20" width="216" height="80" rx="8" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.5" />
+              <text x="750" y="48" class="svg-text" font-size="14" font-weight="700" style="fill: var(--danger);">Step 3.5 执行钉死</text>
+              <text x="750" y="72" class="svg-muted" font-size="12.5">只认 rectifiedCurWi 补位</text>
+              <text x="750" y="90" class="svg-muted" font-size="12.5">形成本轮不可破坏基线 H</text>
+            </svg>
+          </div>
+
+          <details class="disclosure">
+            <summary>工程师对照：完成判定、范围外忙碌车与钉死规则</summary>
+            <div class="disclosure-body">
+              <ul>
+                <li>装船 <code>LOAD</code> 与移箱抓 <code>YARD_FETCH</code> 在 <code>jobStep &gt;= 3</code> 判完成；卸船 <code>DSCH</code>、进箱 <code>RECV</code>、提箱 <code>DLVR</code>、移箱放 <code>YARD_PUT</code> 在 <code>jobStep &gt;= 5</code> 判完成。</li>
+                <li>设备离线或不可用时，Step 2 不再继承其承诺，未完成任务自然释回 <code>U</code> 重排。</li>
+                <li>如果人工介入或 <code>rectifiedCurWi</code> 落在白名单堆区外，系统仍会放行保护该单，同时把这台车记入 <code>externalBusyForkNos</code>，本轮不再给它追加其他兜底活。</li>
+              </ul>
+            </div>
+          </details>
+        </article>
+
+        <!-- Mechanism 2 -->
+        <article id="gate-stage" class="mechanism">
+          <h3>为什么算完完整计划 P，却只下发小批 D？（到达五档与七道安检门）</h3>
+          <p class="one-liner">求解器先站在全局把能排的活都算进完整计划 <code>P</code>（免得看漏大局），但发给司机前必须过 7 道串联安检门，只放行“集卡真的到了、不堵车道、数量清爽”的小批 <code>D = H + B</code>。</p>
+
+          <div class="story-grid">
+            <div class="story-block">
+              <p class="story-label">生活类比</p>
+              <p>全天排班表（<code>P</code>）把未来 2 小时要送的快递全算好了，但快递小哥手机接单列表（<code>D</code>）只推送“收件人已经在楼下等”且“就在眼前两个单元楼”的前 10 单，防止小哥抱着 50 个没到的单占着车位，或者两台车同时挤进一条窄巷顶牛。</p>
+            </div>
+            <div class="story-block is-incident">
+              <p class="story-label">现场高频误判</p>
+              <p>“我亲眼看见集卡已经开进堆区旁边了，怎么这条任务一直在 <code>P</code> 里不发给司机？”因为第 1 道门只认<strong>第一层已到达</strong>：如果集卡刚触发的围栏还在隔壁堆区（判为 2 层），或者上报了无法识别堆区的非 <code>BK</code> 围栏编码且还没等满 10 分钟兜底时间（判为 3 层），第 1 道门就会直接拦截。</p>
+            </div>
+          </div>
+
+          <p class="subsection-title">点选每一道安检门，看它怎么裁剪 P → D（所有裁剪只砍新任务 B，H 永远不动）</p>
+          <div class="gate-explorer">
+            <div class="gate-tabs" role="tablist" aria-label="Step 9 七道下发门控">
+              <button type="button" role="tab" aria-selected="true">9.1 到达</button>
+              <button type="button" role="tab" aria-selected="false">9.2 源区</button>
+              <button type="button" role="tab" aria-selected="false">9.3 堆区</button>
+              <button type="button" role="tab" aria-selected="false">9.4 贝距</button>
+              <button type="button" role="tab" aria-selected="false">9.5 单贝</button>
+              <button type="button" role="tab" aria-selected="false">9.6 跨度</button>
+              <button type="button" role="tab" aria-selected="false">9.7 总量</button>
+            </div>
+            <div class="gate-panel" role="tabpanel">
+              <div class="gate-panel-head">
+                <h4 id="gate-title" class="gate-panel-title"></h4>
+                <span id="gate-limit" class="gate-panel-limit"></span>
+              </div>
+              <p id="gate-desc" class="gate-panel-desc"></p>
+              <div class="gate-panel-meta">
+                <span>承诺红线：<strong id="gate-h"></strong></span>
+                <span>Trace 淘汰码：<code id="gate-code"></code></span>
+              </div>
+            </div>
+          </div>
+
+          <details class="disclosure">
+            <summary>工程师对照：集卡到达 5 档精确阈值</summary>
+            <div class="disclosure-body">
+              <ul>
+                <li><strong>1A（围栏直击）</strong>：<code>BK</code> 电子围栏命中作业区且在 <code>900s</code>（15 分钟）有效窗内，放行且计等待分。</li>
+                <li><strong>1B（无围栏预估）</strong>：无有效围栏，自推算起点满 <code>300s</code>（5 分钟），放行且计等待分。</li>
+                <li><strong>1C（非 BK 围栏兜底）</strong>：持续上报 <code>OUTRANGE</code> / <code>JR</code> 等非 <code>BK</code> 编码且满 <code>600s</code>（10 分钟），放行且计等待分。</li>
+                <li><strong>2 层（别区围栏）</strong>：有效围栏在其他堆区即使满预估时间，仍被 9.1 拦截，不计等待分。</li>
+                <li><strong>3 层（未到达）</strong>：未命中围栏且未达预估或兜底阈值，被 9.1 拦截，不计等待分。</li>
+              </ul>
+            </div>
+          </details>
+        </article>
+
+        <!-- Mechanism 3 -->
+        <article id="mech-3" class="mechanism">
+          <h3>为什么某台空车不去隔壁堆区支援？（三段式簇分与转场净收益）</h3>
+          <p class="one-liner">系统用“三段式簇分”防止一堆普通小箱子靠人多凑分盲目吸车；只有完全没有 <code>H</code> 的纯空闲车，在不超场地列差且算清“跨区多赚的收益大于跑路油耗”时，才允许每轮跨区支援一次。</p>
+
+          <div class="story-grid">
+            <div class="story-block">
+              <p class="story-label">生活类比</p>
+              <p>就像跨厂区借调吊车：第一，你手里不能还有没做完的承诺订单（必须无 <code>H</code>）；第二，不能横跨半个港区去跑马拉松（列差硬红线）；第三，借过去多赚的工效必须抵得过路上的空跑油费，而且每轮最多借调一次。</p>
+            </div>
+            <div class="story-block is-incident">
+              <p class="story-label">为什么“看着有空”却不肯动？四大常见原因</p>
+              <ul>
+                <li><strong>其实不是真空闲</strong>：车上还挂着未完成 <code>H</code>，或正在白名单外堆区执行任务。</li>
+                <li><strong>跨得太远超列差</strong>：同场地超过 6 列、相邻场地超过 3 列，直接拒绝跨区。</li>
+                <li><strong>距离表漏配挨了 10 公里罚分</strong>：缺少两区距离配置时默认按 10000 米算，直接扣 200 分把净收益打成负数。</li>
+                <li><strong>目标区挤不下新簇</strong>：单区最多 3 台车，且两簇中心贝距必须不小于 10 贝。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="diagram-box" aria-label="空闲车跨区转场决策天平图">
+            <svg viewBox="0 0 960 154" role="img" aria-label="空闲车跨区转场的三道资格检查与净收益天平">
+              <defs>
+                <marker id="arr-m3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
+                </marker>
+              </defs>
+              <rect x="8" y="24" width="210" height="106" rx="8" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.3" />
+              <text x="22" y="52" class="svg-text" font-size="14" font-weight="700">1. 纯空闲资格</text>
+              <text x="22" y="76" class="svg-muted" font-size="12.5">• 车上无硬承诺 H</text>
+              <text x="22" y="96" class="svg-muted" font-size="12.5">• 本轮未转场过 (≤1次)</text>
+              <text x="22" y="116" class="svg-muted" font-size="12.5">• 非范围外忙碌车</text>
+
+              <line x1="220" y1="77" x2="250" y2="77" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-m3)" />
+
+              <rect x="254" y="24" width="210" height="106" rx="8" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.3" />
+              <text x="268" y="52" class="svg-text" font-size="14" font-weight="700">2. 空间硬红线</text>
+              <text x="268" y="76" class="svg-muted" font-size="12.5">• 同场地列差 ≤ 6 列</text>
+              <text x="268" y="96" class="svg-muted" font-size="12.5">• 相邻场地列差 ≤ 3 列</text>
+              <text x="268" y="116" class="svg-muted" font-size="12.5">• 目标区 ≤ 3 车且贝距 ≥ 10</text>
+
+              <line x1="466" y1="77" x2="496" y2="77" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-m3)" />
+
+              <rect x="500" y="24" width="268" height="106" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
+              <text x="514" y="52" class="svg-text" font-size="14" font-weight="700" style="fill: var(--accent);">3. 算总账：净收益 &gt; 0</text>
+              <text x="514" y="76" class="svg-muted" font-size="12.5">目标区增簇增益 − 源区减簇损失</text>
+              <text x="514" y="96" class="svg-muted" font-size="12.5">− 跑路距离(米) × 0.02 − 转场次数 × 1</text>
+              <text x="514" y="116" class="svg-muted" font-size="12">缺距离兜底 10000m (直接扣 200 分)</text>
+
+              <line x1="770" y1="77" x2="800" y2="77" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-m3)" />
+
+              <rect x="804" y="24" width="148" height="106" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5" />
+              <text x="818" y="58" class="svg-text" font-size="14" font-weight="700" style="fill: var(--ok);">允许跨区支援</text>
+              <text x="818" y="84" class="svg-muted" font-size="12">若仍剩 0 簇无人区</text>
+              <text x="818" y="104" class="svg-muted" font-size="12">Step 8 放宽列差兜底</text>
+            </svg>
+          </div>
+
+          <details class="disclosure">
+            <summary>工程师对照：簇分防叠分公式、0 簇兜底与 Trace 拒绝码</summary>
+            <div class="disclosure-body">
+              <ul>
+                <li><strong>三段式簇分</strong>：<code>Σ 任务分 + 簇到达分(10，簇内有任意集卡到达只加一次) + max(等待分)</code>。等待分取最大值而非累加，且按 2 小时封顶，防止小任务扎堆把远处的车吸走。</li>
+                <li><strong>0 簇兜底选车</strong>：转场结束后若还有完全没人认领的堆区，Step 8.1 会按全区总分从高到低放宽列差选车，成本为 <code>链式移动开销 + 已分配可作业数 × 80</code>（跳过 <code>externalBusyForkNos</code>）。</li>
+                <li><strong>Trace 拒绝码</strong>（<code>transfers.rounds</code>）：<code>COMMITTED_FORK</code>、<code>ALREADY_TRANSFERRED</code>、<code>TRANSFER_DISTANCE</code>、<code>SOURCE_K</code>、<code>TARGET_MATCH</code>、<code>NON_POSITIVE_BENEFIT</code>。</li>
+              </ul>
+            </div>
+          </details>
+        </article>
+
+        <!-- Mechanism 4 -->
+        <article id="mech-4" class="mechanism">
+          <h3>为什么第 1 段发成功了，承诺里却没留痕？（两段确认与 Lua CAS）</h3>
+          <p class="one-liner">向 NTOS 下发指令分两步：先挂载物理堆区（<code>ECZone</code>），再下发指令排序与隐藏集（<code>WI_ORDER</code>）。只有<strong>两段都收到成功回执</strong>，才允许合并写入 Redis 硬承诺 <code>H</code>，且写入时用 Lua 脚本原子验证“我仍是主节点”且“版本号没人动过”。</p>
+
+          <div class="story-grid">
+            <div class="story-block">
+              <p class="story-label">生活类比</p>
+              <p>就像银行跨行转账，先冻住转出账户、再等对方银行确认入账。只要第二步超时没回音，账本绝不能把这笔钱记成“已转出成功”，最多把已经核销的旧流水清干净（<code>PRUNED</code>），避免系统账本和码头现场彻底对不上账。</p>
+            </div>
+            <div class="story-block is-incident">
+              <p class="story-label">现场高频误判</p>
+              <p>“日志里明明看到第 1 段挂载堆区成功了，为什么下一轮 Redis 承诺 <code>H</code> 里根本没有这批新任务？是不是丢数据了？”不是丢数据，而是第 2 段 <code>WI_ORDER</code> 失败或超时，导致总确认 <code>tosConfirmed = false</code>，系统主动拒绝把半截状态写进 <code>H</code>；如果是主备切换或并发改版，Lua 脚本也会直接拒写。</p>
+            </div>
+          </div>
+
+          <div class="diagram-box" aria-label="两段确认与 Lua CAS 回写流程图">
+            <svg viewBox="0 0 1000 220" role="img" aria-label="NTOS 两段下发与 Redis Lua CAS 两种分支">
+              <defs>
+                <marker id="arr-m4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
+                </marker>
+              </defs>
+              <!-- Step 1 -->
+              <rect x="10" y="64" width="176" height="86" rx="8" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.3" />
+              <text x="24" y="92" class="svg-text" font-size="14" font-weight="700">第 1 段推送 NTOS</text>
+              <text x="24" y="114" class="svg-muted" font-size="12.5">挂载物理堆区 ECZone</text>
+              <text x="24" y="134" class="svg-muted" font-size="12">cheName + blockLists</text>
+
+              <line x1="188" y1="107" x2="220" y2="107" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-m4)" />
+
+              <!-- Step 2 -->
+              <rect x="224" y="64" width="194" height="86" rx="8" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.3" />
+              <text x="238" y="92" class="svg-text" font-size="14" font-weight="700">第 2 段推送 NTOS</text>
+              <text x="238" y="114" class="svg-muted" font-size="12.5">下发排序与隐藏 WI_ORDER</text>
+              <text x="238" y="134" class="svg-muted" font-size="12">wIs + invisibleWIs</text>
+
+              <!-- Fork to success / fail -->
+              <path d="M 420 88 L 480 54" fill="none" stroke="var(--ok)" stroke-width="1.7" marker-end="url(#arr-m4)" />
+              <path d="M 420 126 L 480 162" fill="none" stroke="var(--danger)" stroke-width="1.7" marker-end="url(#arr-m4)" />
+
+              <!-- Upper branch: both confirmed -->
+              <rect x="486" y="14" width="256" height="80" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5" />
+              <text x="502" y="40" class="svg-text" font-size="13.5" font-weight="700" style="fill: var(--ok);">两段全确认（tosConfirmed = true）</text>
+              <text x="502" y="62" class="svg-muted" font-size="12.5">合并新下发任务 D 进 H</text>
+              <text x="502" y="80" class="svg-muted" font-size="12">生成新 UUID revision</text>
+
+              <!-- Lower branch: half failed -->
+              <rect x="486" y="122" width="256" height="80" rx="8" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.5" />
+              <text x="502" y="148" class="svg-text" font-size="13.5" font-weight="700" style="fill: var(--danger);">任一段失败（半成功禁入账）</text>
+              <text x="502" y="170" class="svg-muted" font-size="12.5">绝不合并新计划</text>
+              <text x="502" y="188" class="svg-muted" font-size="12">只清理已完工/失效旧键 (PRUNED)</text>
+
+              <line x1="744" y1="54" x2="782" y2="88" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-m4)" />
+              <line x1="744" y1="162" x2="782" y2="128" stroke="var(--muted)" stroke-width="1.6" marker-end="url(#arr-m4)" />
+
+              <!-- Redis Lua CAS -->
+              <rect x="786" y="50" width="204" height="114" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+              <text x="800" y="76" class="svg-text" font-size="14" font-weight="700" style="fill: var(--accent);">Redis Lua CAS 写回</text>
+              <text x="800" y="99" class="svg-muted" font-size="12">1. 验工作锁 == writeToken</text>
+              <text x="800" y="119" class="svg-muted" font-size="12">2. 验 revision 未被改写</text>
+              <text x="800" y="145" class="svg-muted" font-size="12">通过写 H，冲突则拒写</text>
+            </svg>
+          </div>
+
+          <details class="disclosure">
+            <summary>工程师对照：输出 Trace 状态字段与 Lua 返回码</summary>
+            <div class="disclosure-body">
+              <ul>
+                <li><code>tosConfirmed</code>：两段 HTTP 状态码 2xx 且 TOS 业务回包均成功才为 <code>true</code>。</li>
+                <li><code>commitmentWriteResult</code>：<code>CONFIRMED</code>（两段确认合并成功）、<code>PRUNED</code>（仅剔除失效旧键）、<code>UNCHANGED</code>（无变化）、<code>STALE_REVISION</code>（Lua 返回 0，版本号冲突）、<code>LOST_WORKING_LOCK</code>（Lua 返回 -1，主节点租约已失）。</li>
+              </ul>
+            </div>
+          </details>
+        </article>
+
+        <!-- Mechanism 5 -->
+        <article id="mech-5" class="mechanism">
+          <h3>调度员人工插单时，怎么保证自动调度不把单子盖掉？（人工介入双锁）</h3>
+          <p class="one-liner">控制面（<code>manager</code>）和自动调度（<code>scheduler</code>）共用一把 90 秒分布式输出锁（<code>OUTPUT-LOCK</code>）和一套 Redis 活跃投影版本号（<code>__revision__</code>），把人工插单和自动发单彻底错开。</p>
+
+          <div class="story-grid">
+            <div class="story-block">
+              <p class="story-label">生活类比</p>
+              <p>就像十字路口的交警人工手势和自动红绿灯。交警上岗前先拉下控制闸（抢 <code>OUTPUT-LOCK</code> 并删掉就绪标记）；还在走倒计时的自动红绿灯一旦看到版本号变了，立刻作废这一轮信号，下一轮老老实实按交警的新手势重新算。</p>
+            </div>
+            <div class="story-block is-incident">
+              <p class="story-label">两个典型现场场景</p>
+              <ul>
+                <li><strong>求解中途遇插单</strong>：第 100 轮自动调度算了 2 秒，第 1 秒时调度员刚插完一单并生效。第 2 秒自动轮次拿到锁复核 <code>__revision__</code> 发现变了，立刻以 <code>MANUAL_PROJECTION_CHANGED</code> 放弃输出，绝不盖掉人工单。</li>
+                <li><strong>点人工派发报错“未开启”</strong>：总开关 <code>manualDispatchEnabled</code> 默认是关闭（<code>false</code>）的，必须先在配置页打开才能用（旧的双方内部令牌已废除）。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="diagram-box" aria-label="人工派发与自动调度互斥时序图">
+            <svg viewBox="0 0 960 210" role="img" aria-label="自动轮次 R100 与人工派发通过 OUTPUT-LOCK 和版本号互斥的时序">
+              <defs>
+                <marker id="arr-m5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warn)" />
+                </marker>
+                <marker id="arr-m5b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+                </marker>
+              </defs>
+              <!-- Timeline rows -->
+              <text x="16" y="48" class="svg-text" font-size="13.5" font-weight="700" style="fill: var(--accent);">自动轮次 R100</text>
+              <line x1="138" y1="44" x2="940" y2="44" stroke="var(--border)" stroke-width="2" />
+
+              <text x="16" y="114" class="svg-text" font-size="13.5" font-weight="700" style="fill: var(--warn);">Redis 锁与投影</text>
+              <line x1="138" y1="110" x2="940" y2="110" stroke="var(--border)" stroke-width="2" />
+
+              <text x="16" y="178" class="svg-text" font-size="13.5" font-weight="700">控制面人工派发</text>
+              <line x1="138" y1="174" x2="940" y2="174" stroke="var(--border)" stroke-width="2" />
+
+              <!-- Event 1: R100 starts with V1 -->
+              <rect x="148" y="20" width="166" height="46" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
+              <text x="160" y="40" class="svg-text" font-size="12.5" font-weight="700">t=0s 开始求解</text>
+              <text x="160" y="57" class="svg-muted" font-size="11.5">记住版本 rev = V1</text>
+
+              <!-- Event 2: Manual grabs lock & marks dirty -->
+              <rect x="290" y="150" width="196" height="46" rx="6" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.4" />
+              <text x="302" y="170" class="svg-text" font-size="12.5" font-weight="700" style="fill: var(--warn);">t=1s 抢 90s 锁 + 发 NTOS</text>
+              <text x="302" y="187" class="svg-muted" font-size="11.5">仅对受影响车两段确认</text>
+
+              <line x1="388" y1="150" x2="388" y2="132" stroke="var(--warn)" stroke-width="1.6" marker-end="url(#arr-m5)" />
+              <rect x="316" y="88" width="244" height="42" rx="6" fill="var(--surface)" stroke="var(--warn)" stroke-width="1.4" />
+              <text x="328" y="106" class="svg-text" font-size="12" font-weight="700">OUTPUT-LOCK 占用中，删 __ready__</text>
+              <text x="328" y="122" class="svg-muted" font-size="11.5">确认后落 PG，发布新版本 rev = V2 并放锁</text>
+
+              <!-- Event 3: R100 finishes & checks rev -->
+              <line x1="654" y1="68" x2="654" y2="104" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arr-m5b)" />
+              <rect x="596" y="20" width="340" height="46" rx="6" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.5" />
+              <text x="610" y="40" class="svg-text" font-size="12.5" font-weight="700" style="fill: var(--danger);">t=2s 算完拿锁复核：发现 V2 ≠ V1</text>
+              <text x="610" y="57" class="svg-muted" font-size="11.5">触发 MANUAL_PROJECTION_CHANGED 礼让放弃输出</text>
+            </svg>
+          </div>
+
+          <details class="disclosure">
+            <summary>工程师对照：数据库防重、Pending 隔离与定时自愈</summary>
+            <div class="disclosure-body">
+              <ul>
+                <li><strong>数据库防重</strong>：PostgreSQL 主表 <code>fork_manual_dispatch</code> 建有部分唯一索引（<code>status = 'CONFIRMED'</code>），同一 WI 允许失败多次重试，但至多成功一次。</li>
+                <li><strong>Pending 隔离</strong>：尚未确认落库的人工指令（<code>forkPendingManualWiNos</code>）会从本轮读取的 <code>H</code> 副本与输入池临时剔除，防止自动调度提前抢占。</li>
+                <li><strong>投影自愈与完工回报</strong>：控制面每 3 秒自动校准重推 <code>DB-ACTIVE</code> 投影；调度端监测到人工单完工或 <code>BYPASS</code> 后每秒批量回报，及时释放投影。</li>
+              </ul>
+            </div>
+          </details>
+        </article>
+      </div>
+    </section>
+
+    <!-- Section 3: Field Self-Test -->
+    <section id="quiz" class="section">
+      <h2>现场自测：只用本页地图解答 4 道真实码头考题</h2>
+      <p class="section-lead">先自己想 10 秒，再点击展开核对思路。每一题都直接对应上面讲过的一个机制。</p>
+
+      <div class="quiz-list">
+        <details class="quiz-item">
+          <summary>考题 1：集卡明明就在堆区旁边，任务也进了计划，却一直没下发给堆高机？</summary>
+          <div class="quiz-answer">
+            <ol>
+              <li><strong>先看第 1 道到达门（9.1）</strong>：车虽然在附近，但如果集卡电子围栏定位在了隔壁堆区（2 层），或者上报了 <code>OUTRANGE</code> / <code>JR</code> 等非 <code>BK</code> 围栏且还没等满 10 分钟兜底阈值（3 层），就会直接被拦（<code>ARRIVAL</code>）。</li>
+              <li><strong>再看 9.2 到 9.7 门控</strong>：就算集卡算到达了，只要命中源区已有超过 3 单停转（9.2）、单车已占满 2 个堆区（9.3）、与同区另一台车贝距小于 10 贝（9.4）、单贝已满 5 单（9.5）、全车已占 2 个贝或单区跨度超 15 贝（9.6）、或单车总量已满 10 单（9.7），都会留在 <code>P</code> 里不进 <code>D</code>。</li>
+            </ol>
+            <p class="quiz-link">对应章节：<a href="#gate-stage">到达五档与七道安检门</a></p>
+          </div>
+        </details>
+
+        <details class="quiz-item">
+          <summary>考题 2：隔壁堆区忙得团团转，旁边有台堆高机看起来有空，为什么就是不去支援？</summary>
+          <div class="quiz-answer">
+            <ol>
+              <li><strong>它其实不是纯空闲</strong>：车上还挂着未完成的硬承诺 <code>H</code>，或者正在白名单外堆区作业（<code>externalBusyForkNos</code>），Step 7 直接拒绝转场（<code>COMMITTED_FORK</code>）。</li>
+              <li><strong>距离超列差红线</strong>：同场地超过 6 列或相邻场地超过 3 列（<code>TRANSFER_DISTANCE</code>）。</li>
+              <li><strong>距离表缺配置触发 10 公里兜底</strong>：Redis 距离表漏配了这两区距离，按 10000 米扣掉 200 分，净收益变成负数（<code>NON_POSITIVE_BENEFIT</code>）。</li>
+              <li><strong>目标区挤不下新簇</strong>：目标区已满 3 台车上限，或者放不下中心贝距至少 10 贝的新簇。</li>
+            </ol>
+            <p class="quiz-link">对应章节：<a href="#mech-3">三段式簇分与转场净收益</a></p>
+          </div>
+        </details>
+
+        <details class="quiz-item">
+          <summary>考题 3：第 1 段挂载堆区（ECZone）明明成功了，第 2 段超时失败；下轮承诺 H 里怎么没有这批新任务，是不是丢数据了？</summary>
+          <div class="quiz-answer">
+            <p><strong>不是丢数据，而是“两段全确认才入承诺”的硬保护生效了。</strong>只有第 1 段挂载堆区和第 2 段指令排序都收到 TOS 成功回执（<code>tosConfirmed = true</code>）时，系统才会把新任务合并写进 <code>H</code>。只要任一段失败，系统只清理上一轮已完工或失效的旧键（<code>PRUNED</code>），绝不把半成功状态污染到账本里。</p>
+            <p class="quiz-link">对应章节：<a href="#mech-4">两段确认与 Lua CAS 回写</a></p>
+          </div>
+        </details>
+
+        <details class="quiz-item">
+          <summary>考题 4：司机平板突然冒出一条原本计划外的翻箱指令，但下一轮硬承诺 H 里并没有它，是程序乱改承诺了吗？</summary>
+          <div class="quiz-answer">
+            <p><strong>没有改承诺，这是视图层的纯展示豁免。</strong>当本车已下发取箱任务被外列或上层压箱挡住，且压箱本身有活跃未下发取箱指令时，视图层只会在本次下发给 NTOS 的顺序里把它临时插到内侧箱前露给司机去翻箱，<strong>绝不写回 <code>H</code></strong>。同理，所有可用白名单车追加当前堆区到备选页，也同样只作用于视图层。</p>
+            <p class="quiz-link">对应章节：<a href="#panorama">一页纸全景 · 视图层与承诺 H 的边界</a></p>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>堆高机智能调度图解（纯静态多文件版，支持直接部署 GitHub Pages）</span>
+    <a href="#top">回到顶部</a>
+  </footer>
+
+  <dialog id="panorama-lightbox" class="lightbox" aria-label="全景架构图全屏检视器">
+    <div class="lightbox-shell">
+      <div class="lightbox-bar">
+        <p class="lightbox-title">堆高机智能调度三仓全景（当前比例：<span id="lb-scale">125%</span>）</p>
+        <div class="segmented" role="group" aria-label="全屏缩放控制">
+          <button type="button" id="lb-zoom-out">缩小</button>
+          <button type="button" id="lb-reset">100%</button>
+          <button type="button" id="lb-zoom-in">放大</button>
+          <button type="button" id="lb-close">关闭</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <img id="lightbox-img" src="./img/fork-schedule-panorama.svg" alt="堆高机智能调度三仓全景架构与数据流图" />
+      </div>
+    </div>
+  </dialog>
+
+  <script src="./app.js"></script>
+</body>
+</html>
